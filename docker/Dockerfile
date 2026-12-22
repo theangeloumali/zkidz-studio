@@ -1,6 +1,6 @@
 # Created by The Angelo Umali.
 # The studio built from this checkout with the pinned, checksummed tools (plan §10.0). Built locally only, never pushed.
-FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS base
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
 ENV DO_NOT_TRACK=1 \
     HYPERFRAMES_NO_TELEMETRY=1 \
     UV_PYTHON_INSTALL_DIR=/opt/zks/tools/python

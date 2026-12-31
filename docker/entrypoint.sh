@@ -23,4 +23,10 @@ for uv_dir in "$IMAGE_STORE"/tools/uv/*/; do
   if [ -d "$uv_dir" ]; then PATH="${uv_dir%/}:$PATH"; fi
 done
 export PATH
+exec 9>"$ZKS_HOME/container.lock"
+if ! flock --nonblock 9; then
+  echo "Another container is using $ZKS_HOME; stop it first" >&2
+  exit 1
+fi
+rm -f "$ZKS_HOME/db/.lock"
 exec node /app/apps/server/src/main.ts "$@"

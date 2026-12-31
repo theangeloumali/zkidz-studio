@@ -1,8 +1,8 @@
 // Created by The Angelo Umali.
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -22,15 +22,25 @@ describe.skipIf(!shellInstalled)("docker/entrypoint.sh", () => {
     mkdirSync(join(imageStore, "tools"), { recursive: true });
     mkdirSync(join(imageStore, "models"), { recursive: true });
     mkdirSync(zksHome);
+    mkdirSync(join(fixtureDir, "bin"));
+    writeFileSync(join(fixtureDir, "bin", "flock"), 'exit "$FLOCK_EXIT_CODE"\n', { mode: 0o755 });
   });
   afterEach(() => rmSync(fixtureDir, { recursive: true, force: true }));
 
   /** Runs the real script against the fixture store; `exec node` becomes `exit 0` so only the linking runs. */
-  function runEntrypoint() {
+  function runEntrypoint({ volumeInUse = false } = {}) {
     const source = readFileSync(ENTRYPOINT, "utf8");
     expect(source).toContain(IMAGE_STORE_LINE);
     const script = source.replace(IMAGE_STORE_LINE, `IMAGE_STORE='${imageStore}'`).replace(/^exec node .*$/m, 'printf "%s\\n" "$PATH"; exit 0');
-    return spawnSync("sh", ["-c", script], { encoding: "utf8", env: { ...process.env, ZKS_HOME: zksHome } });
+    return spawnSync("sh", ["-c", script], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        ZKS_HOME: zksHome,
+        PATH: `${join(fixtureDir, "bin")}${delimiter}${process.env.PATH}`,
+        FLOCK_EXIT_CODE: volumeInUse ? "1" : "0",
+      },
+    });
   }
 
   it("refuses to start and keeps a real tools directory, such as a bind-mounted host ZKS_HOME", () => {
@@ -71,5 +81,23 @@ describe.skipIf(!shellInstalled)("docker/entrypoint.sh", () => {
     const result = runEntrypoint();
     expect(result.status).toBe(0);
     expect(result.stdout.trim().split(":")).toContain(uvDir);
+  });
+
+  it("clears the database lock a killed container left behind", () => {
+    const databaseLock = join(zksHome, "db", ".lock");
+    mkdirSync(join(zksHome, "db"));
+    writeFileSync(databaseLock, "7");
+    expect(runEntrypoint().status).toBe(0);
+    expect(existsSync(databaseLock)).toBe(false);
+  });
+
+  it("refuses to start and keeps the database lock while another container uses the volume", () => {
+    const databaseLock = join(zksHome, "db", ".lock");
+    mkdirSync(join(zksHome, "db"));
+    writeFileSync(databaseLock, "7");
+    const result = runEntrypoint({ volumeInUse: true });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/Another container is using/);
+    expect(readFileSync(databaseLock, "utf8")).toBe("7");
   });
 });
